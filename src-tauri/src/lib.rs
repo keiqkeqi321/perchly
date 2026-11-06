@@ -1,5 +1,6 @@
 //! Perchly 入口：装配设置、planner 线程、空闲监视线程、托盘、IPC
 
+mod displays;
 mod idle;
 mod overlay;
 mod planner;
@@ -295,6 +296,10 @@ pub fn run() {
                     let _ = w.hide();
                 }
             }
+
+            // 显示拓扑监视：扩展↔复制切换/插拔屏时桌宠出界自动归位
+            // （启动首轮也会查：上次退出时的拓扑可能与现在不同）
+            displays::start(app.handle().clone(), store.clone());
 
             tray::build(app.handle(), tx.clone());
 

@@ -1,5 +1,36 @@
 # Perchly 开发日志
 
+## 2026-11-06 修复：双屏扩展↔复制切换桌宠消失
+
+### 根因
+桌宠窗口位置持久化（petPosX/Y 物理坐标）。扩展模式下桌宠在副屏（如 2400,600），
+系统切「复制」后虚拟桌面收缩为单屏 (0,0)-(1920,1080)，窗口悬在所有可见矩形之外——
+两块屏都看不到；切回扩展坐标恢复有效，桌宠"又出现了"。窗口本身没挂，纯粹坐标失效。
+
+### 修复（src-tauri/src/displays.rs 新模块）
+- **监视**：Windows 常驻 0x0 消息窗口（pump 线程）收 WM_DISPLAYCHANGE → channel →
+  watchdog 线程 800ms 合并抖动后检查；非 Windows/建窗失败退化 3s 拓扑签名轮询
+- **判定（保守，不误伤）**：窗口与显示器联合区域的覆盖三分——Full 不动 / Partial
+  夹回重叠最大屏 / None 归位到光标所在屏（不可得主屏）右下角内留 24px
+- **拖拽中跳过**（idle::dragging_now）；归位/夹回坐标落盘 + emit `pet-relocated`
+  （前端 pet.ts 播 RELOCATED_QUOTES 气泡"我回来啦"）
+- 线程模型注意：available_monitors/cursor_position/set_position 在 tauri-runtime
+  走 event loop proxy 转发主线程执行（getter 宏），watchdog 线程可直接调用
+
+### 验证（真机 E2E，单屏 1920x1080 + 硬件双屏 DELL+AOC）
+| 场景 | 结果 |
+|---|---|
+| 单元测试（9 个几何用例：复制收缩/跨屏/探边/主屏兜底/小屏/复制双计入） | ✅ 10 passed |
+| 启动时配置为虚空 (2400,600) → 自动归位 (1676,836) | ✅ debug + release 双验证 |
+| 运行中扔虚空 + 广播 WM_DISPLAYCHANGE → 0.5s 拉回 | ✅ |
+| 探边（右半出屏）→ 夹回贴右缘 y 不动 | ✅ |
+| 屏中央完全可见 + 显示变化广播 → 纹丝不动 | ✅ |
+
+### E2E 手法（可复用）
+python ctypes：EnumWindows 找标题"Perchly 桌宠"的窗口 → SetWindowPos 扔虚空 →
+`SendMessageTimeoutW(HWND_BROADCAST, WM_DISPLAYCHANGE, 32, (h<<16)|w, ...)` 模拟
+系统显示模式切换 → 轮询 GetWindowRect 观测归位。比改分辨率/切显示模式安全得多。
+
 ## 2026-10-27 v0.1.0 骨架完成（M1 全绿）
 
 ### 已完成

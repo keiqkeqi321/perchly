@@ -101,3 +101,5 @@ export const PAUSED_QUOTES: readonly string[] = ["计时暂停，我先眯一会
 export const RESUMED_QUOTES: readonly string[] = ["继续加油！我盯着你哦～", "开工开工，啾！"];
 /** 连击彩蛋（派对帽） */
 export const PARTY_QUOTES: readonly string[] = ["派对时间！啾啾——！", "哇！帽子好看吗？"];
+/** 屏幕拓扑变化被拉回可见区（扩展↔复制切换、拔副屏等） */
+export const RELOCATED_QUOTES: readonly string[] = ["找到我了吗？我回来啦！", "咦？屏幕换了，我跟着过来啦～", "刚才那是哪儿呀……不管了，啾！"];

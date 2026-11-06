@@ -20,7 +20,7 @@ import { bindEvents } from "./pet/bridge";
 import { setupPointer } from "./pet/pointer";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { CLICK_QUOTES, PARTY_QUOTES, pick } from "./pet/quotes";
+import { CLICK_QUOTES, PARTY_QUOTES, RELOCATED_QUOTES, pick } from "./pet/quotes";
 import { PetPackEngine, type PetPack } from "./pet/petpack";
 import { setHitShape, isOnHitTarget } from "./pet/pointer";
 
@@ -31,6 +31,9 @@ const COMBO_WINDOW_MS = 2500;
 
 function main(): void {
   const dom = getPetDom();
+
+  // 瞬时动作 + 气泡管理器
+  const tricks = createTrickManager(dom);
 
   /* ---------- 宠物包资源模式 + 皮肤热切换 ----------
    * 设置来源（优先级）：
@@ -55,9 +58,10 @@ function main(): void {
     }).catch(() => {});
   }
 
-
-  // 瞬时动作 + 气泡管理器
-  const tricks = createTrickManager(dom);
+  // 显示拓扑变化（扩展↔复制/插拔屏）后端把桌宠拉回可见区 → 说句话证明活着
+  listen("pet-relocated", () => {
+    tricks.showBubble(pick(RELOCATED_QUOTES));
+  }).catch(() => {});
 
   // 基态状态机（注入 hooks：小动作定时器与气泡都由 tricks 提供）
   const sm = createStateMachine(dom, {
