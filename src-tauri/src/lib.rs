@@ -157,7 +157,15 @@ pub fn autostart_enabled(app: &tauri::AppHandle) -> bool {
 /// 应用开机自启开关，返回操作后的实际状态（以系统注册项回读为准，而非盲信调用结果）。
 /// 托盘勾选 / 设置页开关 / 首次默认开启都走这里，两条路行为一致。
 /// 成功后顺手落 `autostartInitialized` 标记：此后启动不再执行「默认开启」。
+///
+/// dev 构建（tauri dev）直接拒绝：调试 exe 前端走 vite devUrl（localhost:5173），
+/// 注册进开机项后开机时 dev server 未启动 → WebView 显示「网页不可达」。
+/// 历史上首次运行 dev 构建即把 target\debug\perchly.exe 写进 Run 键，安装版
+/// is_enabled() 只看键名存在不校验路径，导致坏项残留数月。
 pub fn apply_autostart(app: &tauri::AppHandle, enable: bool) -> Result<bool, String> {
+    if enable && tauri::is_dev() {
+        return Err("开发模式（tauri dev）不注册开机自启：请用 tauri build 安装版设置".into());
+    }
     use tauri_plugin_autostart::ManagerExt;
     let mgr = app.autolaunch();
     if enable {
@@ -173,6 +181,61 @@ pub fn apply_autostart(app: &tauri::AppHandle, enable: bool) -> Result<bool, Str
     }
     Ok(actual)
 }
+
+/// Windows 自启项自愈：Run 值指向的 exe 与当前不一致时整体重写。
+/// 仅修 HKCU 且仅当条目存在且处于启用态（等于「用户要自启」）——用户在任务
+/// 管理器禁用时 is_enabled 为 false，直接跳过，尊重其启停意图；不改 HKLM、
+/// 不新增条目，避免 dev 期间的 enable 被静默搬移到正式路径。
+#[cfg(windows)]
+fn heal_autostart_entry(app: &tauri::AppHandle) {
+    use tauri_plugin_autostart::ManagerExt;
+
+    let current = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("perchly: 自愈检查跳过（current_exe 失败）: {e}");
+            return;
+        }
+    };
+
+    // app.autolaunch() 配置的正是 current_exe，复用它拼注册值，与插件写入格式一致
+    let mgr = app.autolaunch();
+    if !mgr.is_enabled().unwrap_or(false) {
+        return; // 未启用（或用户在任务管理器禁用）：不动注册表
+    }
+
+    const RUN_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    let key = match windows_registry::CURRENT_USER.open(RUN_KEY) {
+        Ok(k) => k,
+        Err(_) => return,
+    };
+    let registered: String = match key.get_string(&app.package_info().name) {
+        Ok(v) => v,
+        Err(_) => return, // HKCU 无条目（可能在 HKLM 或确未注册）：不新增
+    };
+
+    // 注册值是「路径 + 参数」拼串：整串或首个空格前的路径部分与当前 exe 一致即视为健康
+    //（含空格安装路径下整串比对兜底，避免每次启动都误判重写）
+    let registered = registered.trim();
+    let registered_path = registered.split(' ').next().unwrap_or("").trim_matches('"');
+    let current_path = current.display().to_string();
+    if registered.eq_ignore_ascii_case(&current_path)
+        || registered_path.eq_ignore_ascii_case(&current_path)
+    {
+        return;
+    }
+
+    eprintln!("perchly: 自启项路径陈旧，重写 {registered_path} -> {current_path}");
+    // 走插件自身 enable()：与手动开启完全同路（覆写 Run 值 + StartupApproved 置启用，
+    // 后者本就处于启用态，无副作用）
+    if let Err(e) = mgr.enable() {
+        eprintln!("perchly: 自愈失败（下次启动重试）: {e}");
+    }
+}
+
+/// 非 Windows 平台暂无需自愈（LaunchAgent plist 不存在时 is_enabled 已为 false）
+#[cfg(not(windows))]
+fn heal_autostart_entry(_app: &tauri::AppHandle) {}
 
 #[tauri::command]
 fn skip_current(ctx: tauri::State<AppCtx>) {
@@ -311,6 +374,10 @@ pub fn run() {
                     eprintln!("perchly: 默认开启自启动失败（下次启动重试）: {e}");
                 }
             }
+
+            // 自启项自愈：修正历史遗留的陈旧路径注册项（曾因 dev 构建首次启动把
+            // target\debug\perchly.exe 写进 Run 键，开机时 WebView 报「网页不可达」）
+            heal_autostart_entry(app.handle());
 
             Ok(())
         })

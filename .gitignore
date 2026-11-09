@@ -4,6 +4,7 @@ src-tauri/target
 src-tauri/gen
 *.local
 .DS_Store
+.somniagraph/
 docs/pet_assets_research/*.webm
 docs/pet_assets_research/preview*.gif
 design/*.png

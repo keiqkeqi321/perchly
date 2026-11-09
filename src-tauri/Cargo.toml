@@ -22,6 +22,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target."cfg(windows)".dependencies]
+# 读自启 Run 注册项做路径比对（heal_autostart_entry）；与 auto-launch 传递依赖同版本
+windows-registry = "0.6"
 windows = { version = "0.58", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",

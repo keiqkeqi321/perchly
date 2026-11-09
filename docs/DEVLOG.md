@@ -1,5 +1,44 @@
 # Perchly 开发日志
 
+## 2026-11-09 修复：开机自启启动出「网页不可达」+ 自启项自愈
+
+### 根因
+首次运行是 `tauri dev` 的调试构建：autostart 插件注册的是 `current_exe()`——
+`target\debug\perchly.exe`（settings.json `autostartInitialized:true` 证实首次跑的是 dev）。
+而 debug 构建运行时前端从 vite dev server（localhost:5173）加载，开机时 dev server
+没跑 → WebView 渲染 Chromium 的 ERR_CONNECTION_REFUSED「网页不可达」。用户手动启动的
+是 `D:\APP\Perchly\perchly.exe` 安装版（`tauri build` 内嵌前端资源，无此依赖），所以正常。
+坏项能存活数月：auto-launch 0.6 的 `is_enabled()` 只查键名存在 + StartupApproved 启用，
+**不校验路径**；且安装版每次启动都满足此条件，永远不会触发纠偏。
+
+### 修复（src-tauri/src/lib.rs）
+1. **dev 拒绝注册**：`apply_autostart(enable=true)` 且 `tauri::is_dev()` → 报错返回
+   （`is_dev = !cfg!(custom-protocol)`：dev 构建连 devUrl，build 产物内嵌资源。文档承诺
+   tauri CLI build/dev 各自正确设置该 feature）。托盘/设置页两条路共用此函数，一并拦截。
+2. **启动自愈 `heal_autostart_entry`**：每次启动比对 HKCU Run 值指向的 exe 与
+   `current_exe()`，偏差即通过插件 `enable()` 重写（等价手动开启）。守卫：仅当条目
+   存在且 `is_enabled()==true`（用户在任务管理器禁用时跳过，尊重启停意图）；仅 HKCU、
+   不新增条目（避免 dev 期间 enable 被静默搬移）；路径比对整串或首 token 皆可（兼容
+   含空格安装路径 + 防每次误判重写）。非 Windows 空实现（LaunchAgent plist 不存在时
+   is_enabled 天然 false，无残留问题）。
+3. 新增 `windows-registry = "0.6"` 直接依赖（auto-launch 同款传递依赖，用于读 Run 值）。
+
+### 验证（真机 Windows）
+| 场景 | 结果 |
+|---|---|
+| cargo check | ✅ |
+| release 构建 + 双 bundle | ✅ msi 23.25MB / nsis 22.39MB |
+| 新 exe 替换 D:\APP\Perchly → 启动（Run 项仍指 target\debug） | ✅ 日志「自启项路径陈旧，重写 …→ D:\APP\Perchly\perchly.exe」，注册表已改指安装版 |
+| 再次启动（Run 项已健康） | ✅ 无重写日志（幂等），进程正常驻留 |
+| node --test tests/petpack.test.mjs | ✅ 3 passed |
+| StartupApproved 数据 | ✅ 020000000000000000000000（启用态，未破坏任务管理器意图） |
+
+### 踩坑
+- 本机恰好有一台 15:05 启动的旧版实例驻留（无自愈代码），新实例因 single-instance
+  互斥静默退出（exit 0）——验证前先清进程。DEVLOG #9 已记录过安装版/源码版互斥。
+- start_process 就绪探测按 HTTP 探，GUI 应用永远不 ready 会被宿主杀掉（exit 1），
+  属预期；判断自愈是否执行看 stderr 日志与注册表终值。
+
 ## 2026-11-06 修复：双屏扩展↔复制切换桌宠消失
 
 ### 根因
