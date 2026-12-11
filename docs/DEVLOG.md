@@ -85,7 +85,7 @@ python ctypes：EnumWindows 找标题"Perchly 桌宠"的窗口 → SetWindowPos 
   - 设置页（分组卡片 + 状态条插值 + debounce 保存）
   - 休息遮罩（SVG 圆环倒计时 + 20 条文案 + 严格模式）
   - 桌宠（纯 SVG 玄凤鹦鹉 8 状态 + 穿透轮询 + 拖拽/双击/5连击彩蛋）
-- **图标**：gpt-image-2 生成 teal 鹦鹉，PIL 裁多尺寸 + ico
+- **图标**：初版 gpt-image-2 生成 teal 鹦鹉；2026-12 换为「牛仔帽黄玄凤」立绘（裁自 2048 方图，22% 圆角 + 透明角，`npx tauri icon` 生成全套 PNG/ICO/ICNS，母版不入库）
 
 ### 验证记录
 | 项 | 结果 |
