@@ -22,7 +22,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { CLICK_QUOTES, PARTY_QUOTES, RELOCATED_QUOTES, pick } from "./pet/quotes";
 import { PetPackEngine, type PetPack } from "./pet/petpack";
-import { setHitShape, isOnHitTarget } from "./pet/pointer";
+import { setHitTest, isOnPet } from "./pet/pointer";
+import {
+  createSvgHitMask,
+  createVideoHitMask,
+  elementRect,
+  ellipseHit,
+  type HitMask,
+} from "./pet/hitmask";
 
 /** 连击彩蛋：连续点击次数（超时窗口内） */
 const COMBO_FOR_PARTY = 5;
@@ -137,15 +144,14 @@ function main(): void {
     onDragEnd: () => packEngine?.dragEnd(),
   }).catch((err) => {
     // 交互层挂了（极端情况，如非 Tauri 环境）：挂最简单的原生事件兜底，
-    // 至少保留点击反应与彩蛋，不会变成点不动的白板
+    // 至少保留点击反应与彩蛋，不会变成点不动的白板。
+    // 命中仍走像素级 isOnPet（按在透明像素上不响应，与正常路径一致）
     console.warn("[pet] 交互层初始化失败，改用原生点击兜底:", err);
-    // SVG 命中椭圆收在模板里（此刻可能未挂载），且矩形命中层挂在 body 而非 root 下——
-    // 统一委托到 document + 命中判定，两个宿主无论挂在哪、何时出现都能收到
     document.addEventListener("click", (e) => {
-      if (isOnHitTarget(e.target)) handlePetClick();
+      if (isOnPet(e.clientX, e.clientY)) handlePetClick();
     });
-    const onContextMenu = (e: Event): void => {
-      if (!isOnHitTarget(e.target)) return;
+    const onContextMenu = (e: MouseEvent): void => {
+      if (!isOnPet(e.clientX, e.clientY)) return;
       e.preventDefault();
       void invoke("popup_pet_menu").catch(() => {});
     };
@@ -164,8 +170,50 @@ let currentSkin = "svg";
 /** 宠物包引擎（pack 皮肤时活动） */
 let packEngine: PetPackEngine | null = null;
 let packStage: HTMLElement | null = null;
+/** 当前生效的像素级命中掩码（皮肤切换时 stop 旧的、建新的） */
+let hitMask: HitMask | null = null;
 let applySeq = 0; // 防竞态：只允许最后一次 applySkin 生效
 const DEFAULT_PACK = "cockatiel";
+
+/** 像素级命中采样源：current/rect 都是活 getter（每次采样重新读）——
+ *  换片/拖动飞翔/销毁/视口缩放自动跟随，无需 pet.ts 在每个换片点手动同步。
+ *  rect 按当前可见视频的实际布局量取：.pack-stage 铺满视口、200x200 视频居中，
+ *  视口边长随 WebView DPI 变化（本机 275px 物理 ÷ 1.325 ≈ 208，不是 220），不能硬编码 */
+const videoSource = {
+  get current(): HTMLVideoElement | null {
+    return packEngine?.visibleBody ?? null;
+  },
+  get rect(): { x: number; y: number; w: number; h: number } {
+    const v = this.current;
+    // 没有视频时给一个零矩形（hitmask 此时整窗穿透，矩形值不参与）
+    return v ? elementRect(v) : { x: 0, y: 0, w: 0, h: 0 };
+  },
+};
+
+/** 释放当前命中掩码（之后整窗穿透，直到新掩码就绪） */
+function disposeHitMask(): void {
+  hitMask?.stop();
+  hitMask = null;
+}
+
+/** 启用像素级命中：视频皮肤采样当前可见帧；SVG 皮肤栅格化一次 */
+function installHitMask(skin: "svg" | "pack"): void {
+  disposeHitMask();
+  if (skin === "svg") {
+    const svg = document.querySelector<SVGSVGElement>("#pet-svg");
+    const inner = document.querySelector<HTMLElement>(".pet-inner");
+    if (svg && inner) {
+      // SVG 铺满 .pet-inner（inset:0 → 铺满视口）；矩形实时量取，视口变化自动跟随
+      hitMask = createSvgHitMask(svg, () => elementRect(inner));
+    } else {
+      // SVG 没挂上（模板缺失）：兜底椭圆，至少还能点（轮廓比身体略大，但不会整窗拦截）
+      hitMask = { hit: ellipseHit(104, 152, 60, 64), stop() {} };
+    }
+  } else {
+    hitMask = createVideoHitMask(videoSource);
+  }
+  setHitTest(hitMask.hit);
+}
 
 /* ---------- 宠物包失败重试（不回退 SVG） ----------
  * 明确要求：SVG 不做任何兜底，加载空挡也不出场。失败时面纱保持全透明，
@@ -192,8 +240,7 @@ async function applySkin(skin: string, opts: SkinOpts = {}): Promise<void> {
     dom.unmountSvg();
     dom.mountSvg();
     dom.stage.classList.remove("stage-frozen");
-    setHitShape("ellipse");
-    dom.videoHit.style.display = "none";
+    installHitMask("svg");
     dom.root.classList.remove("skin-pending");
     packRetryDelayMs = PACK_RETRY_FIRST_MS;
     console.info("[pet] 皮肤: SVG 鹦鹉");
@@ -215,6 +262,8 @@ async function applySkin(skin: string, opts: SkinOpts = {}): Promise<void> {
     // 合成器没有任何 SVG 帧纹理可缓存/闪现（内存吃紧偶现闪 SVG 的根治点）；
     // 面纱继续兜住引擎启动等首帧的数百 ms 空挡——空挡保持全透明，不出场任何内容
     disposePack();
+    // 命中先停：换肤期间没有可见主体，整窗穿透（否则会按旧轮廓拦截鼠标）
+    disposeHitMask();
     dom.unmountSvg();
     dom.stage.classList.add("stage-frozen");
 
@@ -239,9 +288,8 @@ async function applySkin(skin: string, opts: SkinOpts = {}): Promise<void> {
     stage = null;
     engine = null;
 
-    // 视频模式接管：启用矩形命中层，揭面纱
-    setHitShape("rect");
-    dom.videoHit.style.display = "";
+    // 视频模式接管：像素级命中（采样当前可见视频帧的 alpha），揭面纱
+    installHitMask("pack");
     dom.root.classList.remove("skin-pending");
     packRetryDelayMs = PACK_RETRY_FIRST_MS;
 

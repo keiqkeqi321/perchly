@@ -68,6 +68,16 @@ export class PetVideoPlayer {
     return Number.isFinite(this.video.duration) ? this.video.duration * 1000 : 4000;
   }
 
+  /** 底层 <video>（像素级命中采样用：hitmask 定时 drawImage 读 alpha） */
+  get element(): HTMLVideoElement {
+    return this.video;
+  }
+
+  /** 当前是否可见（隐藏中的预热片不参与命中） */
+  get visible(): boolean {
+    return this.video.style.visibility !== "hidden";
+  }
+
   destroy() {
     this.pause();
     this.video.remove();

@@ -4,6 +4,9 @@
  * SVG 鹦鹉不在此处收集：它收在 <template id="pet-svg-tpl"> 里惰性挂载
  * （mountSvg/unmountSvg）。pack（宠物包）模式下 SVG 节点完全不存在，
  * 合成器拿不到任何 SVG 纹理——这是"视频模式偶现闪 SVG"的根治手段。
+ *
+ * 没有命中层元素：点击/拖拽/右键的命中是像素级的（hitmask.ts 按 alpha 判定），
+ * 不再依赖 DOM 元素的几何范围——所以这里不再收集 #pet-video-hit 之类的命中层。
  */
 
 export interface PetDom {
@@ -15,8 +18,6 @@ export interface PetDom {
   bubble: HTMLElement;
   /** 气泡文字 */
   bubbleText: HTMLElement;
-  /** 视频模式矩形命中层（220x220 全窗口，宠物包皮肤时显示） */
-  videoHit: HTMLElement;
   /** SVG 所在的内层容器（形变容器：歪头/跳跃 transform 作用于此） */
   inner: HTMLElement;
   /** 挂载 SVG 鹦鹉（幂等）：克隆模板进 .pet-inner，返回实例；模板缺失返回 null */
@@ -59,21 +60,8 @@ export function getPetDom(): PetDom {
     stage: required<HTMLElement>("#pet-stage"),
     bubble: required<HTMLElement>("#pet-bubble"),
     bubbleText: required<HTMLElement>("#pet-bubble-text"),
-    videoHit: ensureVideoHit(),
     inner,
     mountSvg: () => mountSvg(inner),
     unmountSvg,
   };
-}
-
-/** 视频命中层：动态创建（老骨架无需改 pet.html），仅创建时初始隐藏 */
-function ensureVideoHit(): HTMLElement {
-  let el = document.querySelector<HTMLElement>("#pet-video-hit");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "pet-video-hit";
-    el.style.display = "none";
-    document.body.appendChild(el);
-  }
-  return el;
 }

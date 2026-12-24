@@ -180,6 +180,12 @@ export class PetPackEngine {
   private currentBodyFile = "";
   private currentState: "idle" | "interact" | "fly" = "idle";
 
+  /** 当前可见的主体 <video>（像素级命中采样源；没有可见主体时为 null） */
+  get visibleBody(): HTMLVideoElement | null {
+    const p = this.bodyPlayer;
+    return p && p.visible && !this.disposed ? p.element : null;
+  }
+
   /** 待机队列：洗牌算法，不连续重复 */
   private pickIdle(): string {
     if (!this.idleQueue.length) {

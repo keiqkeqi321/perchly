@@ -35,9 +35,12 @@ html, body {
 
 .pet-svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 
-/* 命中区：页面里唯一接收鼠标的元素 */
-.pet-hit { pointer-events: auto; cursor: grab; }
-.pet-hit:active { cursor: grabbing; }
+/* 命中是像素级的（hitmask.ts 按 alpha 判定），没有 DOM 命中层；
+   接收模式下整窗给 grab 光标（透明区在接收模式下几乎不存在——mousemove 快速路径
+   落到透明像素就立刻恢复穿透），拖拽中 grabbing */
+html, body { cursor: default; }
+html.pet-interactive { cursor: grab; }
+html.pet-interactive.pet-dragging { cursor: grabbing; }
 
 /* ---------- 说话气泡（div + CSS 过渡显隐） ---------- */
 .bubble {
@@ -288,7 +291,7 @@ html, body {
 }
 
 /* ============ 宠物包 WebM 直显模式（视频皮肤） ============ */
-/* 视频容器：铺满窗口、居中、不拦截事件（命中仍走 .pet-hit） */
+/* 视频容器：铺满窗口、居中、不拦截事件（命中由 hitmask.ts 按帧 alpha 判定） */
 .pack-stage {
   position: absolute;
   inset: 0;
@@ -298,23 +301,14 @@ html, body {
   pointer-events: none;
 }
 
-/* 视频本体圆角（无阴影，贴纸感干净） */
+/* 视频本体圆角（无阴影，贴纸感干净）。
+   尺寸 200x200 在 .pack-stage（inset:0 铺满视口）里居中；像素级命中按本元素的实际
+   getBoundingClientRect() 采样，改尺寸无需同步改 JS */
 video.pack-video {
   width: 200px;
   height: 200px;
   border-radius: 24px;
   object-fit: cover;
-}
-
-/* 视频模式矩形命中层：全窗口、透明、可交互（宠物包皮肤时显示） */
-#pet-video-hit {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  cursor: grab;
-}
-#pet-video-hit:active {
-  cursor: grabbing;
 }
 
 /* 宠物包引擎：双层舞台（bg 在下，body 在上，都在 .pack-stage 内） */
@@ -353,7 +347,7 @@ video.pack-video {
 .stage-frozen .bubble.show {
   transform: translate(-50%, 0) !important;
 }
-/* 冻结模式下 stage 置于视频之上（气泡可见），命中层 z30 仍最上收事件 */
+/* 冻结模式下 stage 置于视频之上（气泡可见；气泡 pointer-events:none，不影响命中） */
 .stage-frozen {
   z-index: 20;
 }

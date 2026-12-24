@@ -1,5 +1,68 @@
 # Perchly 开发日志
 
+## 2026-12-24 修复：桌宠点击区域太大——透明区也挡鼠标，改为像素级命中
+
+### 根因
+视频皮肤（宠物包）的命中层 `#pet-video-hit` 是铺满 220x220 全窗口的透明矩形，
+穿透轮询在 `rect` 模式下也把整个窗口算命中——只要光标在这个正方形里，哪怕视频
+那一格是全透明的，窗口就切到接收模式挡住鼠标。实测待机帧只有 **17%** 像素不透明，
+其余 83% 都在白挡。SVG 皮肤用的是 rx60/ry64 椭圆，比鹦鹉身体大一圈，同样偏大。
+
+### 修复（新增 src/pet/hitmask.ts，重写 src/pet/pointer.ts）
+- **alpha 网格**：一个不入 DOM 的 55x55 canvas，每 120ms（setTimeout 链，非 rAF）把
+  当前可见 `<video>` 帧按实际布局画上去读 alpha ≥24 的格子；SVG 皮肤则序列化成
+  `blob:` Image 画一次（SVG 动作全是 CSS transform，不改形状）。
+- **统一判定**：穿透轮询、接收态 mousemove 快速路径、pointerdown、contextmenu 全部
+  查同一个 `hitTest(x, y)`；DOM 命中层（`.pet-hit` / `#pet-video-hit`）全部删除。
+- **拖拽保护**：`pressed` 期间绝不切回穿透（否则窗口在鼠标底下消失，拖拽中断）。
+- 光标形态改由 `html.pet-interactive / .pet-dragging` class 控制（原来挂在命中元素上）。
+
+### 验证（真机 E2E，真实光标移动 + CDP 读 `html` class）
+| 位置 | 修复前 | 修复后 |
+|---|---|---|
+| 视频内透明像素（冠羽左侧 / 脚右侧） | 挡鼠标 | ✅ 穿透 |
+| 鹦鹉身体 | 接收 | ✅ 接收，点击弹气泡「哼！再戳我就生气啦！」 |
+| 拖拽 (0,773)→(293,578) | — | ✅ 窗口移动 + petPos 落盘 |
+| 右键身体 | — | ✅ contextmenu preventDefault（命中→弹托盘菜单） |
+| SVG 皮肤：透明角 / 身体 / 冠羽 | — | ✅ 穿透 / 接收 / 接收，点击弹气泡 + act-tilt |
+
+tsc ✅ · node --test 9/9 ✅（新增 tests/hitmask.test.mjs）· vite build ✅
+
+### 打包安装
+`CARGO_BUILD_JOBS=2 npx tauri build --bundles nsis` → `Perchly_0.1.0_x64-setup.exe`（22.48 MiB，
+release 编译 6m24s）；停旧实例后 `/S` 静默安装到 `D:\perchly`，设置文件保留。安装版
+（`http://tauri.localhost/pet.html` 内嵌资源）复测：视频内透明像素穿透、身体接收、
+点击弹气泡，与 debug 版一致。
+
+### 踩坑
+1. **视口 ≠ 220**：窗口物理 275px ÷ WebView 实际 DPR 1.325 ≈ **208** CSS px；`html/body`
+   写死的 220px 是固定 CSS 会溢出视口。视频实际在 (4,4) 而非 (10,10)。命中坐标一律
+   按视口算，视口尺寸和采样矩形都实时 `getBoundingClientRect()` 量取，不硬编码常量。
+2. **CSP 拦 blob:**：`default-src 'self'` 不含 `blob:`，SVG 序列化成 `blob:` 图片加载
+   失败 → 掩码为空 → **SVG 鹦鹉整窗点不了**。`pet.html` 的 CSP meta 加
+   `img-src 'self' blob:`（tauri.conf 的 `security.csp: null` 不会覆盖页面 meta）。
+3. **`drawImage(<video>)` 保留 VP9 alpha**（之前不确定）：headless Edge 实测 55x55 网格
+   15.8% 不透明、maxA=255，alpha 完整保留，这条路可行。
+4. **debug 构建从 localhost:5173 加载**：`cargo build`（无 `custom-protocol` feature）
+   连 devUrl 不内嵌资源，vite 没跑时页面空白。E2E 要先起 vite 再起 debug exe。
+5. **debug exe 会改写自启注册表**：启动自愈把 Run 项从 `D:\perchly\perchly.exe` 改成
+   `target\debug\perchly.exe`。测完必须 `Set-ItemProperty` 改回，否则下次开机起 debug 版。
+6. **CDP 里 `invoke` 会挂**：在 `Runtime.evaluate` 里 `await __TAURI__.core.invoke(...)`
+   触发 tray::rebuild 时 promise 不 resolve。改设置要走文件 + 重启，或用 UIA。
+7. 55 格降采样对细长部位（冠羽顶端那根 1 格宽的羽）有 1 格误差，breathe 动画再偏
+   3px——属于已知容差，主体/头/翅精准。
+8. **后台跑 `tauri build` 会被宿主在 ~160s 截断**：命令被标 stopped 时 `rustc` 还在链接
+   （~1GB 内存），等它退出后 release exe 并没落盘——主 crate 没链接完。release 全量
+   编译要 6 分钟以上，**必须前台跑并给足 timeout**（10 分钟上限），不要 run_in_background。
+9. 安装版和 release 产物 `cmp` 会 differ：打包时 Tauri 往 exe 里写了 bundle type 标记
+   （日志 "Patching ... with bundle type information"），时间戳/大小一致即可认为装的是新版。
+10. **`process_stop` 杀不到 npx 包装器的孙进程**：`run_in_background` 起的 `npx vite` 被停后，
+    真正的 `node vite.js`（279MB）作为孤儿又活了 **45.7 小时**，直到用户发现。收尾清理必须
+    按端口反查：`Get-NetTCPConnection -LocalPort <port>` → `OwningProcess` → `Stop-Process`，
+    再 `curl` 确认端口关闭；不能只信 `process_stop` 的回执，也不能只清"当前在用"的端口
+    （这次清了 5173 漏了 5199）。另：PowerShell 的 `$pid` 是只读自动变量，
+    `foreach ($pid in ...)` 报错且一个都不杀，换名（`$procId`）。
+
 ## 2026-11-09 修复：开机自启启动出「网页不可达」+ 自启项自愈
 
 ### 根因

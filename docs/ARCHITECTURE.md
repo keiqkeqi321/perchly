@@ -13,7 +13,7 @@
 | 窗口 label | 生命周期 | 特性 |
 |---|---|---|
 | `settings` | 默认隐藏，打开时 show | 常规窗口，关闭即 hide（保状态） |
-| `pet` | 常驻 | 透明、无边框、置顶、跳过任务栏、220x220；身体包围盒内可点击，外围穿透 |
+| `pet` | 常驻 | 透明、无边框、置顶、跳过任务栏、220x220；**像素级命中**（只在不透明像素上可点/可拖，透明区穿透，见 `src/pet/hitmask.ts`） |
 | `break` | 到点按显示器数创建，结束即销毁 | 全屏遮罩（win32 kiosk/fullscreen），置顶 |
 
 ## Rust 模块地图（src-tauri/src/）
@@ -34,7 +34,8 @@ pet.rs        桌宠窗口：穿透切换、拖拽、状态事件转发
 ## 前端（Vite 多入口）
 
 - `index.html` 设置页（简单原生 TS，无框架 —— 省内存）
-- `pet.html` 桌宠：canvas + 帧动画/Lottie；状态机 = planner 事件 + 随机小动作
+- `pet.html` 桌宠：SVG 自绘鹦鹉 / 宠物包 VP9-alpha 视频（`src/pet/petpack.ts`）；状态机 = planner 事件 + 随机小动作；
+  命中 = 55x55 alpha 网格（`src/pet/hitmask.ts`），穿透轮询/点击/右键/拖拽共用一个 `hitTest`
 - `break.html` 休息遮罩：倒计时圆环 + 提示文案 + 跳过/推迟按钮
 
 ## 桌宠状态机（M2）

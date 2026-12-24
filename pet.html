@@ -3,7 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:" />
+    <!-- img-src 放行 blob:：SVG 皮肤的像素级命中要把 <svg> 序列化成 blob: 图片画到 canvas 读 alpha
+         （src/pet/hitmask.ts createSvgHitMask）。default-src 'self' 不含 blob:，不加这条 SVG 鹦鹉会整窗点不了 -->
     <title>Perchly 桌宠</title>
   </head>
   <body>
@@ -25,7 +27,7 @@
           <!--
             Q 版玄凤鹦鹉：灰身、黄冠羽、橙红脸颊、长尾。纯 SVG 手绘，无外部资源。
             画布 220x220；身体中心约 (104,152)，脚底 y≈204。
-            层次（先画在下）：阴影 → 尾羽 → 左翅 → 身体 → 右翅 → 脚 → 脸颊 → 冠羽 → 眉 → 眼 → 嘴 → 派对帽 → 命中区
+            层次（先画在下）：阴影 → 尾羽 → 左翅 → 身体 → 右翅 → 脚 → 脸颊 → 冠羽 → 眉 → 眼 → 嘴 → 派对帽
             模板惰性挂载：仅 svg 皮肤时由 dom.ts 克隆进 .pet-inner。pack 模式下 SVG 节点
             完全不存在——合成器无从取得/闪现 SVG 帧纹理（内存吃紧时偶现闪 SVG 的根治手段）。
           -->
@@ -130,8 +132,8 @@
               <circle class="hat-pom" cx="104" cy="58" r="5.5" fill="#FFD35C" stroke="#E8A93A" stroke-width="1" />
             </g>
 
-            <!-- 命中区：鼠标穿透判定的身体范围，透明填充保证可命中 -->
-            <ellipse class="pet-hit" cx="104" cy="152" rx="60" ry="64" fill="transparent" />
+            <!-- 没有命中区元素：点击/拖拽/右键按"可见像素"判定（src/pet/hitmask.ts 把本 SVG
+                 栅格化读 alpha），透明区域鼠标直接穿到下层窗口 -->
           </svg>
           </template>
         </div>
