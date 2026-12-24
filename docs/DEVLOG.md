@@ -62,6 +62,11 @@ release 编译 6m24s）；停旧实例后 `/S` 静默安装到 `D:\perchly`，�
     再 `curl` 确认端口关闭；不能只信 `process_stop` 的回执，也不能只清"当前在用"的端口
     （这次清了 5173 漏了 5199）。另：PowerShell 的 `$pid` 是只读自动变量，
     `foreach ($pid in ...)` 报错且一个都不杀，换名（`$procId`）。
+11. **`git push` 挂在代理上 90 秒不返回**：全局 `http.proxy` 指 7890（TaishanNet，当时不通），
+    `https.proxy` 指 7897（mihomo，偶发抖动），直连反而 0.9s 最快。推送用
+    `git -c http.proxy= -c https.proxy= push` 临时绕过，不改全局配置。挂住的 `git.exe`
+    要手动 Stop-Process，否则下次 push 继续卡。推送前先 `curl --noproxy '*'` 和
+    `curl -x` 分别探一下，哪条路通走哪条。
 
 ## 2026-11-09 修复：开机自启启动出「网页不可达」+ 自启项自愈
 
